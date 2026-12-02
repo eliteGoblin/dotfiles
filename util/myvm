@@ -124,10 +124,13 @@ watch_running() { [ -f "$WATCH_PID_FILE" ] && kill -0 "$(cat "$WATCH_PID_FILE")"
 
 # Runs in the background on the laptop: suspends the VM once it has been idle long enough, then exits.
 watch_loop() {
-  local limit=$(( $1 * 60 )) idle
+  local limit=$(( $1 * 60 )) idle watched started=$SECONDS
   while :; do
     if [ "$(vm_state)" != RUNNING ]; then echo "$(date '+%F %T') vm not running, watcher ends"; break; fi
     idle="$(idle_seconds || echo 0)"
+    # Right after a start or resume the last activity on the VM is old. Count idle
+    # time only from the moment this watcher started, or it suspends the VM at once.
+    watched=$(( SECONDS - started )); [ "$idle" -gt "$watched" ] && idle=$watched
     echo "$(date '+%F %T') idle=${idle}s limit=${limit}s"
     if [ "$idle" -ge "$limit" ]; then gc suspend; echo "$(date '+%F %T') suspended"; break; fi
     sleep "$CHECK_SECONDS"
