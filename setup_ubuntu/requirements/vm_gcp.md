@@ -31,9 +31,15 @@ gcloud compute instances create devbox-zsun --zone=$Z --machine-type=e2-standard
 # Access: IAP tunnel role for your account only
 gcloud projects add-iam-policy-binding $P --member=user:<GOOGLE_ACCOUNT> --role=roles/iap.tunnelResourceAccessor --condition=None
 
-# Schedule: stop 18:00 every day; no automatic start (start on demand with `myvm start`)
-gcloud compute resource-policies create instance-schedule devbox-stop-1800 --vm-stop-schedule="0 18 * * *" --timezone="Australia/Sydney" --region=$R --project=$P
-gcloud compute instances add-resource-policies devbox-zsun --resource-policies=devbox-stop-1800 --zone=$Z --project=$P
+# Schedule: suspend 18:00 every day (memory is kept), stop 18:30 as a backup; no automatic start (use `myvm start`)
+# An instance schedule can only stop, so the suspend is a Cloud Scheduler job that calls the Compute API as a service account
+gcloud projects add-iam-policy-binding $P --member=user:<GOOGLE_ACCOUNT> --role=roles/iam.serviceAccountAdmin --condition=None
+gcloud projects add-iam-policy-binding $P --member=user:<GOOGLE_ACCOUNT> --role=roles/cloudscheduler.admin --condition=None # Wait a few minutes: the grant is not active at once
+gcloud iam service-accounts create devbox-suspender --display-name="Suspends devbox-zsun on a schedule" --project=$P
+gcloud compute instances add-iam-policy-binding devbox-zsun --zone=$Z --project=$P --member=serviceAccount:devbox-suspender@$P.iam.gserviceaccount.com --role=roles/compute.instanceAdmin.v1 # This one VM only
+gcloud scheduler jobs create http devbox-suspend-1800 --location=$R --project=$P --schedule="0 18 * * *" --time-zone="Australia/Sydney" --http-method=POST --uri="https://compute.googleapis.com/compute/v1/projects/$P/zones/$Z/instances/devbox-zsun/suspend" --oauth-service-account-email=devbox-suspender@$P.iam.gserviceaccount.com
+gcloud compute resource-policies create instance-schedule devbox-stop-1830 --vm-stop-schedule="30 18 * * *" --timezone="Australia/Sydney" --region=$R --project=$P
+gcloud compute instances add-resource-policies devbox-zsun --resource-policies=devbox-stop-1830 --zone=$Z --project=$P
 ```
 
 ## Desktop: XFCE + xrdp + Chrome (run on the VM)
